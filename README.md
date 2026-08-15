@@ -89,4 +89,3 @@ and a `.tex` table to `results/`.
 
 ## Notes
 - **Sampling Reproducibility:** When `SAMPLE_SIZE` is used, `dataset_loader.py` saves a `fixed_ids.json` to ensure the exact same examples are evaluated across all languages. Delete this file if you wish to draw a new random sample.
-- **SkillsBench Subprocess:** If you run `--dataset skillsbench` via `run_evals.py`, it shells out to an external Docker harness (`eval_skillsbench_native.py`). Make sure Docker is running.
