@@ -1,0 +1,20 @@
+# Virtual environments
+venv/
+.venv/
+vllm-env/
+.uv-bootstrap/
+
+# Python cache & build
+__pycache__/
+*.py[cod]
+*$py.class
+*.log
+.env
+
+# Temporary files & local results
+.tmp/
+results/
+stats/
+json
+os
+experiments/outputs/

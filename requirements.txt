@@ -1,0 +1,11 @@
+# torch is installed separately in setup_env.sh (needs the CUDA-specific index URL)
+transformers>=4.44.0
+accelerate>=0.33.0
+sentencepiece
+protobuf
+tqdm
+pandas
+numpy
+scipy
+statsmodels
+openai
