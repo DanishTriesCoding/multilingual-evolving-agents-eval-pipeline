@@ -1,63 +1,82 @@
-# Multilingual Eval Pipeline (Qwen / DROP / SNIPS / SkillsBench)
+# Multilingual Eval Pipeline (Qwen / DROP / SNIPS / AppWorld)
 
-Minimal, modular pipeline for the base-model language ablation (English vs Urdu
-vs Urdu code-switched). No stratified sampling — just a flat sample size cap.
+A modular, highly scalable pipeline for language model evaluations across English, Urdu, and Urdu Code-Switched datasets. It supports both local inference via vLLM and remote inference via API providers (OpenAI, Groq, Gemini).
 
-## 0. One-time setup
+## Features
+- **Supported Benchmarks**: DROP (Exact Match/F1), SNIPS (Intent Accuracy), and AppWorld/SkillsBench (Task Execution).
+- **Multiple Inference Backends**: Run locally with vLLM for high throughput or use external APIs (Groq, Gemini, OpenAI).
+- **True Reproducible Sampling**: Locks evaluated sample IDs (via `fixed_ids.json` or `appworld_sample_ids.json`) to guarantee apples-to-apples comparisons across languages.
+- **Multilingual Normalization**: Custom metrics that properly map Urdu numerals and text for accurate EM/F1 calculation.
+- **AppWorld Integration**: Built-in interactive agent loop (`run_appworld.py`) for evaluating autonomous code-execution agents.
+- **Statistical Tests**: Includes scripts to run McNemar and Wilcoxon statistical tests with Holm-Bonferroni correction to measure significance across language variations.
 
+## 0. Environment Setup
+
+### Install Dependencies
+Run the setup script to create a virtual environment, install PyTorch (CUDA 12.1), and install all requirements:
 ```bash
-cd eval_pipeline
 bash setup_env.sh
-```
-
-This creates `venv/`, installs PyTorch (CUDA 12.1 build) + everything in
-`requirements.txt`, and checks that your GPU and Docker are visible.
-
-If the torch install line fails, check your actual CUDA version with
-`nvidia-smi` and swap the index URL in `setup_env.sh` accordingly
-(cu121 / cu124 / etc. — see https://pytorch.org/get-started/locally/).
-
-Every new terminal session, reactivate with:
-```bash
 source venv/bin/activate
 ```
+*(Check `setup_env.sh` and update the PyTorch index URL if your CUDA version differs.)*
 
-## 1. Point it at your repo
-
-Open `config.py` and set:
-- `REPO_ROOT` — path to your actual repo (Benchmarks/, Frameworks/, etc.)
-- Check `DATASET_PATHS` matches your real DROP/SNIPS filenames — the loader
-  assumes `Benchmarks/samples/drop/drop_en.json` etc. Adjust if different.
-
-## 2. Check the SkillsBench harness CLI
-
-Your `eval_skillsbench_native.py` already exists — this pipeline doesn't
-reimplement it, just calls it. Run:
+### vLLM Setup (Local Inference)
+If you are evaluating models locally, start the vLLM server in a separate terminal:
 ```bash
-python Frameworks/AgentEvolver/arr_integration/eval_skillsbench_native.py --help
+python -m vllm.entrypoints.openai.api_server --model Qwen/Qwen2.5-7B-Instruct --dtype bfloat16
 ```
-and update the flag names built in `run_evals.py::run_skillsbench()` to match
-whatever it actually expects (the current ones — `--language`, `--n_samples`,
-`--tasks_dir`, `--output`, `--model` — are placeholders based on the notes).
+This runs an OpenAI-compatible server on `localhost:8000`, which `run_evals.py` and `run_appworld.py` will automatically target.
 
-## 3. Run the evals
+### API Setup (Remote Inference)
+If you prefer API evaluations, export your keys:
+```bash
+export GROQ_API_KEY="your_key"
+export GEMINI_API_KEY="your_key"
+export OPENAI_API_KEY="your_key"
+```
+Then, edit `config.py` and set `USE_API = True`.
+
+## 1. Configuration (`config.py`)
+Before running, open `config.py` and verify:
+- `REPO_ROOT`: Must point to the base directory containing your `Benchmarks/` folder.
+- `DATASET_PATHS`: Ensure the paths match your DROP/SNIPS/SkillsBench locations.
+- `MODEL_NAME`: The model string you are evaluating (e.g., `Qwen/Qwen2.5-3B-Instruct`).
+- `USE_API` / `API_PROVIDER` / `API_MODEL`: Toggle API vs local inference.
+- `SAMPLE_SIZE`: Limits the number of evaluation queries (e.g., 1000 for DROP). Set to `None` for full datasets.
+
+## 2. Running Static Evals (DROP / SNIPS)
+The main entry point for text benchmarks is `run_evals.py`.
 
 ```bash
-# DROP + SNIPS, all three languages
-python run_evals.py --dataset drop --all_languages
+# Run DROP for English only
+python run_evals.py --dataset drop --language en
+
+# Run SNIPS for all configured languages (en, ur, ur_cs)
 python run_evals.py --dataset snips --all_languages
 
-# Or one language at a time / with a sample cap
-python run_evals.py --dataset drop --language ur --sample_size 100
+# Override sample size on the fly
+python run_evals.py --dataset drop --language ur_cs --sample_size 500
+```
+Outputs are saved in the `results/` directory as JSON arrays containing individual predictions, plus a summary JSON.
 
-# SkillsBench (routes to Docker harness — make sure Docker is running)
-python run_evals.py --dataset skillsbench --all_languages --sample_size 12
+## 3. Running Agent Evals (AppWorld)
+For AppWorld tasks, we provide a dedicated agent loop that extracts generated Python code and feeds execution feedback back to the LLM.
+
+```bash
+# Run the AppWorld evaluation loop
+python run_appworld.py
+```
+This reads `experiments/appworld_sample_ids.json` (or creates it if missing based on `sample_size`).
+After execution, use the analysis script to summarize the runs:
+```bash
+# Summarize AppWorld metrics (Success Rate, Task Goal Completion)
+python appworld_metrics.py
+
+# Analyze the true split/category and required apps of the sample
+python analyze_sample_appworld.py
 ```
 
-Each run writes `results/<dataset>_<language>_<framework>.json`.
-
 ## 4. Run the statistics
-
 ```bash
 python stats/analyze.py --dataset drop
 python stats/analyze.py --dataset snips
@@ -69,34 +88,26 @@ metrics) or Wilcoxon (continuous metrics) for every pairwise language
 comparison, applies Holm-Bonferroni correction, and writes both a `.csv`
 and a `.tex` table to `results/`.
 
-## File map
-
+## File Map
 ```
-eval_pipeline/
-  setup_env.sh          <- run once
-  requirements.txt
-  config.py              <- EDIT THIS: paths, model, languages, sample sizes
-  run_evals.py            <- main entry point
-  utils/
-    model_pipeline.py     <- HF model loading + generation
-    dataset_loader.py     <- loads DROP/SNIPS JSON per language
-    metrics.py             <- EM/F1/accuracy scoring
-  stats/
-    analyze.py              <- McNemar/Wilcoxon + Holm-Bonferroni
-  results/                    <- output JSON/CSV/LaTeX lands here
+.
+├── config.py                  # Core configuration (paths, sampling, models)
+├── run_evals.py               # Main CLI for DROP/SNIPS
+├── run_appworld.py            # Main CLI for AppWorld interactive agent
+├── appworld_metrics.py        # AppWorld success rate calculator
+├── analyze_sample_appworld.py # AppWorld subsample breakdown
+├── setup_env.sh               # Environment setup script
+├── experiments/               # Locked sample IDs for reproducibility
+├── results/                   # JSON outputs and metrics land here
+├── stats/
+│   └── analyze.py             # McNemar/Wilcoxon + Holm-Bonferroni
+└── utils/
+    ├── api_pipeline.py        # OpenAI/Groq/Gemini API integration
+    ├── model_pipeline.py      # Local vLLM client integration
+    ├── dataset_loader.py      # Dataset parsing and prompt building
+    └── metrics.py             # EM/F1 and Urdu normalization logic
 ```
 
-## Notes / things you'll likely need to tweak
-
-- **Dataset JSON format is assumed**, not verified against your real files.
-  If `drop_en.json` etc. don't exist under that name/shape, either rename
-  your files to match or edit `utils/dataset_loader.py::_load_json` +
-  `load_dataset`.
-- **`generate_batch` is sequential**, not GPU-batched. Fine for ~100 DROP/SNIPS
-  samples on a 4090; if you scale up a lot, batch the tokenizer calls.
-- **SkillsBench CLI flags are placeholders** — see step 2 above, this is the
-  one integration point you must verify by hand since I don't have your
-  actual `eval_skillsbench_native.py` argparse definition.
-- `config.FRAMEWORK_NAME` defaults to `"baseline"` (raw Qwen, no framework).
-  Change it when you later evaluate an actual self-evolving framework, so
-  results files don't overwrite each other.
+## Notes
+- **Sampling Reproducibility:** When `SAMPLE_SIZE` is used, `dataset_loader.py` saves a `fixed_ids.json` to ensure the exact same examples are evaluated across all languages. Delete this file if you wish to draw a new random sample.
+- **SkillsBench Subprocess:** If you run `--dataset skillsbench` via `run_evals.py`, it shells out to an external Docker harness (`eval_skillsbench_native.py`). Make sure Docker is running.
