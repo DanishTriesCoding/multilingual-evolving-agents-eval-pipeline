@@ -1,13 +1,12 @@
-# Multilingual Eval Pipeline (Qwen / DROP / SNIPS / AppWorld)
+# Multilingual Eval Pipeline (Qwen / DROP / SNIPS)
 
 A modular, highly scalable pipeline for language model evaluations across English, Urdu, and Urdu Code-Switched datasets. It supports both local inference via vLLM and remote inference via API providers (OpenAI, Groq, Gemini).
 
 ## Features
-- **Supported Benchmarks**: DROP (Exact Match/F1), SNIPS (Intent Accuracy), and AppWorld/SkillsBench (Task Execution).
+- **Supported Benchmarks**: DROP (Exact Match/F1), SNIPS (Intent Accuracy).
 - **Multiple Inference Backends**: Run locally with vLLM for high throughput or use external APIs (Groq, Gemini, OpenAI).
-- **True Reproducible Sampling**: Locks evaluated sample IDs (via `fixed_ids.json` or `appworld_sample_ids.json`) to guarantee apples-to-apples comparisons across languages.
+- **True Reproducible Sampling**: Locks evaluated sample IDs (via `fixed_ids.json`) to guarantee apples-to-apples comparisons across languages.
 - **Multilingual Normalization**: Custom metrics that properly map Urdu numerals and text for accurate EM/F1 calculation.
-- **AppWorld Integration**: Built-in interactive agent loop (`run_appworld.py`) for evaluating autonomous code-execution agents.
 - **Statistical Tests**: Includes scripts to run McNemar and Wilcoxon statistical tests with Holm-Bonferroni correction to measure significance across language variations.
 
 ## 0. Environment Setup
@@ -25,7 +24,7 @@ If you are evaluating models locally, start the vLLM server in a separate termin
 ```bash
 python -m vllm.entrypoints.openai.api_server --model Qwen/Qwen2.5-7B-Instruct --dtype bfloat16
 ```
-This runs an OpenAI-compatible server on `localhost:8000`, which `run_evals.py` and `run_appworld.py` will automatically target.
+This runs an OpenAI-compatible server on `localhost:8000`, which `run_evals.py` will automatically target.
 
 ### API Setup (Remote Inference)
 If you prefer API evaluations, export your keys:
@@ -59,24 +58,7 @@ python run_evals.py --dataset drop --language ur_cs --sample_size 500
 ```
 Outputs are saved in the `results/` directory as JSON arrays containing individual predictions, plus a summary JSON.
 
-## 3. Running Agent Evals (AppWorld)
-For AppWorld tasks, we provide a dedicated agent loop that extracts generated Python code and feeds execution feedback back to the LLM.
-
-```bash
-# Run the AppWorld evaluation loop
-python run_appworld.py
-```
-This reads `experiments/appworld_sample_ids.json` (or creates it if missing based on `sample_size`).
-After execution, use the analysis script to summarize the runs:
-```bash
-# Summarize AppWorld metrics (Success Rate, Task Goal Completion)
-python appworld_metrics.py
-
-# Analyze the true split/category and required apps of the sample
-python analyze_sample_appworld.py
-```
-
-## 4. Run the statistics
+## 3. Run the statistics
 ```bash
 python stats/analyze.py --dataset drop
 python stats/analyze.py --dataset snips
@@ -93,9 +75,6 @@ and a `.tex` table to `results/`.
 .
 ├── config.py                  # Core configuration (paths, sampling, models)
 ├── run_evals.py               # Main CLI for DROP/SNIPS
-├── run_appworld.py            # Main CLI for AppWorld interactive agent
-├── appworld_metrics.py        # AppWorld success rate calculator
-├── analyze_sample_appworld.py # AppWorld subsample breakdown
 ├── setup_env.sh               # Environment setup script
 ├── experiments/               # Locked sample IDs for reproducibility
 ├── results/                   # JSON outputs and metrics land here
